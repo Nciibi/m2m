@@ -1501,7 +1501,7 @@ impl MessageStore {
     ) -> Result<Vec<StoredMessage>, StorageError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, direction, content_encrypted, content_nonce, timestamp, read_at,
-                    edited_at, deleted, expires_at, content_key_wrapped
+                    edited_at, deleted, expires_at, content_key_wrapped, delivered
              FROM messages WHERE conversation_id = ?1
              AND direction = 'sent' AND delivered = 0
              ORDER BY timestamp ASC",
@@ -1518,6 +1518,7 @@ impl MessageStore {
                 deleted: row.get::<_, i64>(7)? != 0,
                 expires_at: row.get(8)?,
                 content_key_wrapped: row.get(9)?,
+                delivered: row.get::<_, i64>(10)? != 0,
             })
         })?;
         let mut messages = Vec::new();
@@ -1545,7 +1546,7 @@ impl MessageStore {
     ) -> Result<Vec<StoredMessage>, StorageError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, direction, content_encrypted, content_nonce, timestamp, read_at,
-                    edited_at, deleted, expires_at, content_key_wrapped
+                    edited_at, deleted, expires_at, content_key_wrapped, delivered
              FROM messages WHERE conversation_id = ?1
              AND direction = 'sent' AND timestamp > ?2
              ORDER BY timestamp ASC",
@@ -1562,6 +1563,7 @@ impl MessageStore {
                 deleted: row.get::<_, i64>(7)? != 0,
                 expires_at: row.get(8)?,
                 content_key_wrapped: row.get(9)?,
+                delivered: row.get::<_, i64>(10)? != 0,
             })
         })?;
         let mut messages = Vec::new();
@@ -2150,7 +2152,7 @@ impl MessageStore {
         let now = chrono::Utc::now().timestamp();
         let mut stmt = self.conn.prepare(
             "SELECT id, direction, content_encrypted, content_nonce, timestamp, read_at,
-                    edited_at, deleted, expires_at, content_key_wrapped
+                    edited_at, deleted, expires_at, content_key_wrapped, delivered
              FROM messages WHERE conversation_id = ?1
              AND (expires_at IS NULL OR expires_at > ?2)
              ORDER BY timestamp DESC LIMIT ?3",
@@ -2167,6 +2169,7 @@ impl MessageStore {
                 deleted: row.get::<_, i64>(7)? != 0,
                 expires_at: row.get(8)?,
                 content_key_wrapped: row.get(9)?,
+                delivered: row.get::<_, i64>(10)? != 0,
             })
         })?;
         let mut messages = Vec::new();
@@ -2189,7 +2192,7 @@ impl MessageStore {
         let now = chrono::Utc::now().timestamp();
         let mut stmt = self.conn.prepare(
             "SELECT id, direction, content_encrypted, content_nonce, timestamp, read_at,
-                    edited_at, deleted, expires_at, content_key_wrapped
+                    edited_at, deleted, expires_at, content_key_wrapped, delivered
              FROM messages WHERE conversation_id = ?1
              AND (expires_at IS NULL OR expires_at > ?2)
              AND timestamp < ?3
@@ -2209,6 +2212,7 @@ impl MessageStore {
                     deleted: row.get::<_, i64>(7)? != 0,
                     expires_at: row.get(8)?,
                     content_key_wrapped: row.get(9)?,
+                    delivered: row.get::<_, i64>(10)? != 0,
                 })
             },
         )?;
@@ -2986,6 +2990,8 @@ pub struct StoredMessage {
     pub deleted: bool,
     /// When this message self-destructs (null = never).
     pub expires_at: Option<i64>,
+    /// Whether this message has been sent to its peer.
+    pub delivered: bool,
 }
 
 /// Summary of a conversation for the frontend.

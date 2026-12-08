@@ -68,6 +68,19 @@ pub struct ChatMessage {
     /// from corruption.
     #[serde(default)]
     pub decrypt_failed: bool,
+    /// Delivery state for a sent message. `queued` means it is safely stored
+    /// locally but has not yet been written to a peer connection.
+    #[serde(default)]
+    pub delivery_status: MessageDeliveryStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageDeliveryStatus {
+    Queued,
+    #[default]
+    Sent,
+    Expired,
 }
 
 impl ChatMessage {
@@ -84,6 +97,7 @@ impl ChatMessage {
             reactions: std::collections::HashMap::new(),
             sender_peer_key_hex: String::new(),
             decrypt_failed: false,
+            delivery_status: MessageDeliveryStatus::Sent,
         }
     }
 
@@ -122,6 +136,11 @@ impl ChatMessage {
 
     pub fn with_decrypt_failed(mut self, v: bool) -> Self {
         self.decrypt_failed = v;
+        self
+    }
+
+    pub fn with_delivery_status(mut self, v: MessageDeliveryStatus) -> Self {
+        self.delivery_status = v;
         self
     }
 }

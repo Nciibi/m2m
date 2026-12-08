@@ -4,14 +4,14 @@ use crate::error::AppError;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use tauri::State;
+use tauri::{Emitter, State};
 
 use crate::protocol::{self, PacketType};
 use crate::state::{AppState, PeerConnection};
 use crate::storage::MessageStore;
 
 use super::util;
-use super::{ChatMessage, ConversationListItem};
+use super::{ChatMessage, ConversationListItem, MessageDeliveryStatus};
 
 use crate::protocol::MessageReactionData;
 
@@ -38,9 +38,16 @@ pub async fn send_message(
         .unwrap_or_default()
         .as_secs();
 
-    // If peer has an active connection, try to send immediately.
-    // send_text generates the msg_id internally — use the one it returns.
-    // If send fails or peer is offline, generate our own msg_id and queue.
+    let history = *state.history_enabled.read().await;
+    let (ephemeral_mode, storage_cap) = {
+        let cfg = state.security_config.read().await;
+        (cfg.ephemeral_mode, cfg.effective_storage_cap())
+    };
+    let persist = history && !ephemeral_mode;
+    let msg_id = uuid::Uuid::new_v4().to_string();
+
+    // Keep the ID stable if the write fails partway through and the message
+    // later has to be retried from the local queue.
     let (msg_id, delivered) = match state.peer_connection(&peer_key_hex).await {
         Some(conn_arc) => {
             let mut conn = conn_arc.lock().await;
@@ -49,31 +56,30 @@ pub async fn send_message(
                 write_half,
                 ..
             } = &mut *conn;
-            match session.send_text(write_half, &content).await {
-                Ok(id) => (id, true),
+            match session
+                .send_text_with_id_and_timer(write_half, &msg_id, &content, None, now)
+                .await
+            {
+                Ok(()) => (msg_id.clone(), true),
                 Err(e) => {
                     tracing::warn!(peer = %peer_key_hex, error = %e, "send failed, queuing offline");
-                    (uuid::Uuid::new_v4().to_string(), false)
+                    (msg_id.clone(), false)
                 }
             }
         }
         None => {
             tracing::info!(peer = %peer_key_hex, "peer not connected, queuing message");
-            (uuid::Uuid::new_v4().to_string(), false)
+            (msg_id.clone(), false)
         }
     };
 
-    // Persist to local storage
-    let history = *state.history_enabled.read().await;
-    // Both values are snapshotted from `security_config` here, before the store
-    // lock is taken: reading them inside the `message_store` scope would nest
-    // `security_config` under `message_store`, a pair with no documented
-    // acquisition order.
-    let (ephemeral_mode, storage_cap) = {
-        let cfg = state.security_config.read().await;
-        (cfg.ephemeral_mode, cfg.effective_storage_cap())
-    };
-    let persist = history && !ephemeral_mode;
+    if !delivered && !persist {
+        return Err(AppError::not_connected(
+            "peer is offline and message history is disabled, so this message was not queued",
+        ));
+    }
+
+    let mut queued = false;
     if persist {
         state
             .ensure_message_store(&state.data_dir)
@@ -88,7 +94,7 @@ pub async fn send_message(
             crate::maintenance::enforce_cap(&app_handle, store, storage_cap);
             if let Some(peer_bytes) = util::decode_peer_key_logged(&peer_key_hex) {
                 let _ = store.ensure_conversation(&peer_key_hex, &peer_bytes);
-                if let Err(e) = store.store_message_secure(
+                match store.store_message_secure(
                     &msg_id,
                     &peer_key_hex,
                     "sent",
@@ -98,13 +104,33 @@ pub async fn send_message(
                     delivered,
                     key,
                 ) {
-                    tracing::error!(error = %e, "failed to persist message");
+                    Ok(()) => queued = !delivered,
+                    Err(e) => {
+                        tracing::error!(error = %e, "failed to persist message");
+                        if !delivered {
+                            return Err(AppError::storage(format!(
+                                "could not queue message for offline peer: {e}"
+                            )));
+                        }
+                    }
                 }
             }
         }
     }
 
-    Ok(ChatMessage::new(msg_id, content, "sent".to_string(), now))
+    if !delivered && !queued {
+        return Err(AppError::storage(
+            "could not queue message for offline peer: storage key is unavailable",
+        ));
+    }
+
+    Ok(ChatMessage::new(msg_id, content, "sent".to_string(), now).with_delivery_status(
+        if queued {
+            MessageDeliveryStatus::Queued
+        } else {
+            MessageDeliveryStatus::Sent
+        },
+    ))
 }
 
 /// Load message history for a peer.
@@ -183,6 +209,11 @@ pub async fn load_messages(
             }
         }
 
+        let delivery_status = if m.delivered {
+            MessageDeliveryStatus::Sent
+        } else {
+            MessageDeliveryStatus::Queued
+        };
         messages.push(
             ChatMessage::new(m.id, content, m.direction, m.timestamp as u64)
                 .with_read_at(m.read_at)
@@ -190,7 +221,8 @@ pub async fn load_messages(
                 .with_deleted(m.deleted)
                 .with_expires_at(m.expires_at)
                 .with_reactions(reactions)
-                .with_decrypt_failed(decrypt_failed),
+                .with_decrypt_failed(decrypt_failed)
+                .with_delivery_status(delivery_status),
         );
     }
     Ok(messages)
@@ -588,6 +620,14 @@ pub async fn send_message_with_timer(
         .unwrap_or_default()
         .as_secs();
 
+    let history = *state.history_enabled.read().await;
+    let (ephemeral_mode, storage_cap) = {
+        let cfg = state.security_config.read().await;
+        (cfg.ephemeral_mode, cfg.effective_storage_cap())
+    };
+    let persist = history && !ephemeral_mode;
+    let msg_id = uuid::Uuid::new_v4().to_string();
+
     let expires_at = disappear_after.map(|secs| (now + secs) as i64);
 
     // Try to send via active connection; if offline, queue with delivered=0.
@@ -601,36 +641,34 @@ pub async fn send_message_with_timer(
             } = &mut *conn;
             let send_result = if let Some(secs) = disappear_after {
                 session
-                    .send_text_with_timer(write_half, &content, Some(secs))
+                    .send_text_with_id_and_timer(write_half, &msg_id, &content, Some(secs), now)
                     .await
             } else {
-                session.send_text(write_half, &content).await
+                session
+                    .send_text_with_id_and_timer(write_half, &msg_id, &content, None, now)
+                    .await
             };
             match send_result {
-                Ok(id) => (id, true),
+                Ok(()) => (msg_id.clone(), true),
                 Err(e) => {
                     tracing::warn!(peer = %peer_key_hex, error = %e, "send failed, queuing offline");
-                    (uuid::Uuid::new_v4().to_string(), false)
+                    (msg_id.clone(), false)
                 }
             }
         }
         None => {
             tracing::info!(peer = %peer_key_hex, "peer not connected, queuing message");
-            (uuid::Uuid::new_v4().to_string(), false)
+            (msg_id.clone(), false)
         }
     };
 
-    // Persist to local storage
-    let history = *state.history_enabled.read().await;
-    // Both values are snapshotted from `security_config` here, before the store
-    // lock is taken: reading them inside the `message_store` scope would nest
-    // `security_config` under `message_store`, a pair with no documented
-    // acquisition order.
-    let (ephemeral_mode, storage_cap) = {
-        let cfg = state.security_config.read().await;
-        (cfg.ephemeral_mode, cfg.effective_storage_cap())
-    };
-    let persist = history && !ephemeral_mode;
+    if !delivered && !persist {
+        return Err(AppError::not_connected(
+            "peer is offline and message history is disabled, so this message was not queued",
+        ));
+    }
+
+    let mut queued = false;
     if persist {
         state
             .ensure_message_store(&state.data_dir)
@@ -643,7 +681,7 @@ pub async fn send_message_with_timer(
             crate::maintenance::enforce_cap(&app_handle, store, storage_cap);
             if let Some(peer_bytes) = util::decode_peer_key_logged(&peer_key_hex) {
                 let _ = store.ensure_conversation(&peer_key_hex, &peer_bytes);
-                if let Err(e) = store.store_message_secure(
+                match store.store_message_secure(
                     &msg_id,
                     &peer_key_hex,
                     "sent",
@@ -653,13 +691,33 @@ pub async fn send_message_with_timer(
                     delivered,
                     key,
                 ) {
-                    tracing::error!(error = %e, "failed to persist message");
+                    Ok(()) => queued = !delivered,
+                    Err(e) => {
+                        tracing::error!(error = %e, "failed to persist message");
+                        if !delivered {
+                            return Err(AppError::storage(format!(
+                                "could not queue message for offline peer: {e}"
+                            )));
+                        }
+                    }
                 }
             }
         }
     }
 
-    Ok(ChatMessage::new(msg_id, content, "sent".to_string(), now).with_expires_at(expires_at))
+    if !delivered && !queued {
+        return Err(AppError::storage(
+            "could not queue message for offline peer: storage key is unavailable",
+        ));
+    }
+
+    Ok(ChatMessage::new(msg_id, content, "sent".to_string(), now)
+        .with_expires_at(expires_at)
+        .with_delivery_status(if queued {
+            MessageDeliveryStatus::Queued
+        } else {
+            MessageDeliveryStatus::Sent
+        }))
 }
 
 /// Edit a previously-sent message.
@@ -852,20 +910,33 @@ pub struct StorageUsage {
 /// Flush all undelivered messages for a peer after successful reconnection.
 /// Reads queued messages from storage and re-sends them in order.
 /// Does NOT take a State reference — designed to be called from attempt_reconnect.
-pub async fn flush_offline_queue(
+pub(crate) async fn flush_offline_queue(
+    app_handle: &tauri::AppHandle,
     state: &std::sync::Arc<AppState>,
     peer_key_hex: &str,
 ) -> Result<u32, AppError> {
+    let history_enabled = *state.history_enabled.read().await;
+    let ephemeral_mode = state.security_config.read().await.ephemeral_mode;
+    if !history_enabled || ephemeral_mode {
+        return Ok(0);
+    }
+
     // Make sure message store is available
     state
         .ensure_message_store(&state.data_dir)
         .await
         .map_err(|e| AppError::storage(format!("message store init: {e}")))?;
 
+    let conn_arc = state
+        .peer_connection(peer_key_hex)
+        .await
+        .ok_or_else(|| AppError::not_connected("peer disconnected before queued messages flushed"))?;
+    let mut conn = conn_arc.lock().await;
+
     // Load and decrypt undelivered messages while holding the store lock.
     // Drop all locks before trying to send so RefCell-backed Connection doesn't
     // complain about borrow conflicts.
-    let decrypted: Vec<(String, String, Option<i64>)> = {
+    let decrypted: Vec<(String, String, Option<i64>, i64)> = {
         let sk = state.storage_key.read().await;
         let ms = state.message_store.lock().await;
         let store = ms.as_ref().ok_or("message store not initialised")?;
@@ -877,16 +948,21 @@ pub async fn flush_offline_queue(
 
         let mut decrypted = Vec::with_capacity(stored.len());
         for msg in &stored {
-            if let Ok(bytes) = MessageStore::decrypt_stored_content(
+            let bytes = MessageStore::decrypt_stored_content(
                 &msg.content_encrypted,
                 &msg.content_nonce,
                 msg.content_key_wrapped.as_deref(),
                 key,
-            ) {
-                if let Ok(text) = String::from_utf8(bytes) {
-                    decrypted.push((msg.id.clone(), text, msg.expires_at));
-                }
-            }
+            )
+            .map_err(|e| {
+                tracing::error!(message_id = %msg.id, error = %e, "could not decrypt queued message");
+                AppError::storage(format!("could not decrypt queued message {}", msg.id))
+            })?;
+            let text = String::from_utf8(bytes).map_err(|e| {
+                tracing::error!(message_id = %msg.id, error = %e, "queued message is not valid UTF-8");
+                AppError::storage(format!("queued message {} is not valid UTF-8", msg.id))
+            })?;
+            decrypted.push((msg.id.clone(), text, msg.expires_at, msg.timestamp));
         }
         decrypted
     };
@@ -895,55 +971,116 @@ pub async fn flush_offline_queue(
         return Ok(0);
     }
 
-    // Now send each message via the active connection
+    // Sending remains serialized by the peer connection lock. The queue is
+    // read only after acquiring it, so two simultaneous connection callbacks
+    // cannot both send the same pending batch.
     let mut sent_count = 0u32;
-    if let Some(conn_arc) = state.peer_connection(peer_key_hex).await {
-        let mut conn = conn_arc.lock().await;
-        for (msg_id, text, expires_at) in &decrypted {
-            let result = if let Some(secs) = expires_at {
-                let remaining = *secs - chrono::Utc::now().timestamp();
-                if remaining > 0 {
-                    let PeerConnection {
-                        session,
-                        write_half,
-                        ..
-                    } = &mut *conn;
-                    session
-                        .send_text_with_timer(write_half, text, Some(remaining as u64))
-                        .await
-                } else {
-                    // Already expired — mark delivered and skip
-                    let ms = state.message_store.lock().await;
-                    if let Some(ref store) = *ms {
-                        let _ = store.mark_delivered(msg_id);
-                    }
-                    continue;
-                }
+    let mut completed = Vec::new();
+    for (msg_id, text, expires_at, timestamp) in &decrypted {
+        let expiry_status = if let Some(expires_at) = expires_at {
+            let remaining = *expires_at - chrono::Utc::now().timestamp();
+            if remaining <= 0 {
+                Some(MessageDeliveryStatus::Expired)
             } else {
                 let PeerConnection {
                     session,
                     write_half,
                     ..
                 } = &mut *conn;
-                session.send_text(write_half, text).await
-            };
-            match result {
-                Ok(_) => {
-                    // Mark delivered without holding conn lock
-                    let ms = state.message_store.lock().await;
-                    if let Some(ref store) = *ms {
-                        let _ = store.mark_delivered(msg_id);
+                let timestamp = u64::try_from(*timestamp).map_err(|e| {
+                    AppError::storage(format!("invalid timestamp for queued message {msg_id}: {e}"))
+                })?;
+                let result = session
+                    .send_text_with_id_and_timer(
+                        write_half,
+                        msg_id,
+                        text,
+                        Some(remaining as u64),
+                        timestamp,
+                    )
+                    .await;
+                match result {
+                    Ok(()) => None,
+                    Err(e) => {
+                        tracing::warn!(message_id = %msg_id, error = %e, "failed to flush queued message");
+                        break;
                     }
-                    sent_count += 1;
                 }
+            }
+        } else {
+            let PeerConnection {
+                session,
+                write_half,
+                ..
+            } = &mut *conn;
+            let timestamp = u64::try_from(*timestamp).map_err(|e| {
+                AppError::storage(format!("invalid timestamp for queued message {msg_id}: {e}"))
+            })?;
+            let result = session
+                .send_text_with_id_and_timer(write_half, msg_id, text, None, timestamp)
+                .await;
+            match result {
+                Ok(()) => None,
                 Err(e) => {
-                    tracing::warn!(msg_id = %msg_id, error = %e, "failed to flush queued message");
+                    tracing::warn!(message_id = %msg_id, error = %e, "failed to flush queued message");
+                    break;
                 }
+            }
+        };
+
+        let status = expiry_status.unwrap_or(MessageDeliveryStatus::Sent);
+        let ms = state.message_store.lock().await;
+        if let Some(store) = ms.as_ref() {
+            match store.mark_delivered(msg_id) {
+                Ok(()) => {
+                    completed.push((msg_id.clone(), status));
+                    if status == MessageDeliveryStatus::Sent {
+                        sent_count += 1;
+                    }
+                }
+                Err(e) => tracing::error!(
+                    message_id = %msg_id,
+                    error = %e,
+                    "message was sent but its queue status could not be saved"
+                ),
             }
         }
     }
 
+    drop(conn);
+    for (message_id, status) in completed {
+        if let Err(e) = app_handle.emit(
+            "m2m://message-delivery",
+            MessageDeliveryEvent {
+                peer_key_hex: peer_key_hex.to_string(),
+                message_id,
+                status,
+            },
+        ) {
+            tracing::error!(peer = %peer_key_hex, error = %e, "failed to notify UI of queued message status");
+        }
+    }
+
     Ok(sent_count)
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct MessageDeliveryEvent {
+    peer_key_hex: String,
+    message_id: String,
+    status: MessageDeliveryStatus,
+}
+
+pub(crate) fn schedule_offline_queue_flush(
+    app_handle: tauri::AppHandle,
+    state: Arc<AppState>,
+    peer_key_hex: String,
+) {
+    tokio::spawn(async move {
+        if let Err(e) = flush_offline_queue(&app_handle, &state, &peer_key_hex).await {
+            tracing::error!(peer = %peer_key_hex, error = %e, "failed to flush offline message queue");
+        }
+    });
 }
 
 /// Mute a conversation — no native notifications for new messages.

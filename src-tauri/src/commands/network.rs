@@ -1065,9 +1065,14 @@ pub(crate) async fn complete_inbound_connection(
         app_handle.clone(),
         state.clone(),
         read_half,
-        peer_key_hex,
+        peer_key_hex.clone(),
         my_conn,
         None,
+    );
+    crate::commands::chat::schedule_offline_queue_flush(
+        app_handle.clone(),
+        state.clone(),
+        peer_key_hex,
     );
 }
 
@@ -1315,12 +1320,17 @@ pub async fn connect_to_peer(
 
     // Start the receive loop for this peer
     spawn_receive_loop(
-        app_handle,
+        app_handle.clone(),
         state.inner().clone(),
         read_half,
         peer_key_hex.clone(),
         conn_arc,
         reconnect_info,
+    );
+    crate::commands::chat::schedule_offline_queue_flush(
+        app_handle,
+        state.inner().clone(),
+        peer_key_hex.clone(),
     );
 
     Ok(ConnectionInfo {
@@ -1580,8 +1590,8 @@ async fn handle_incoming_text(
                     MessageBody::Text {
                         id,
                         content,
+                        disappear_after,
                         timestamp,
-                        ..
                     } => {
                         // Enforce the text cap on the way IN, not just
                         // on send. It was checked in `chat.rs` and on
@@ -1616,6 +1626,18 @@ async fn handle_incoming_text(
                                 .as_secs()
                         };
 
+                        // Self-destruct: the peer asked for this message to be
+                        // deleted N seconds after receipt. Compute expiry from the
+                        // *receiver's* clock — a skewed sender clock must not be
+                        // able to pin the message to disk forever.
+                        let expires_at = disappear_after.map(|secs| {
+                            let received = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_secs();
+                            (received + secs) as i64
+                        });
+
                         // Persist received message
                         // Ephemeral mode: nothing touches SQLite.
                         //
@@ -1648,7 +1670,7 @@ async fn handle_incoming_text(
                                         "received",
                                         content.as_bytes(),
                                         now as i64,
-                                        None,
+                                        expires_at,
                                         true,
                                         key,
                                     ) {
@@ -1682,7 +1704,8 @@ async fn handle_incoming_text(
                                     content.clone(),
                                     "received".to_string(),
                                     now,
-                                ),
+                                )
+                                .with_expires_at(expires_at),
                             },
                         );
                     }

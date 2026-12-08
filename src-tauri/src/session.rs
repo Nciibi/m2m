@@ -733,26 +733,43 @@ impl Session {
         text: &str,
         disappear_after: Option<u64>,
     ) -> Result<String, SessionError> {
-        if self.state != ConnectionState::Established {
-            return Err(SessionError::InvalidState);
-        }
-        self.check_expiry()?;
-
         let msg_id = uuid::Uuid::new_v4().to_string();
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
+        self.send_text_with_id_and_timer(stream, &msg_id, text, disappear_after, now)
+            .await?;
+        Ok(msg_id)
+    }
+
+    /// Send a text message using its already-persisted ID and timestamp.
+    ///
+    /// Offline messages must keep both values when they are flushed so a
+    /// retry is the same logical message, not a new message with a new ID.
+    pub(crate) async fn send_text_with_id_and_timer<W: AsyncWrite + Unpin>(
+        &mut self,
+        stream: &mut W,
+        msg_id: &str,
+        text: &str,
+        disappear_after: Option<u64>,
+        timestamp: u64,
+    ) -> Result<(), SessionError> {
+        if self.state != ConnectionState::Established {
+            return Err(SessionError::InvalidState);
+        }
+        self.check_expiry()?;
+
         let body = MessageBody::Text {
-            id: msg_id.clone(),
+            id: msg_id.to_string(),
             content: text.to_string(),
             disappear_after,
-            timestamp: now,
+            timestamp,
         };
         let body_bytes = protocol::serialize(&body)?;
 
         self.send_encrypted(stream, &body_bytes).await?;
-        Ok(msg_id)
+        Ok(())
     }
 
     /// Encrypt a payload and send it as an EncryptedMessage.
