@@ -621,8 +621,7 @@ pub async fn send_message_with_timer(
         .unwrap_or_default()
         .as_secs();
     let (disappear_after, expires_at) =
-        protocol::checked_self_destruct_timer(now, disappear_after)
-            .map_err(AppError::invalid)?;
+        protocol::checked_self_destruct_timer(now, disappear_after).map_err(AppError::invalid)?;
 
     let history = *state.history_enabled.read().await;
     let (ephemeral_mode, storage_cap) = {

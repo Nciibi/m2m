@@ -1224,7 +1224,10 @@ mod protocol_tests {
 
     #[test]
     fn test_self_destruct_timer_is_bounded_and_checked() {
-        assert_eq!(checked_self_destruct_timer(100, None).unwrap(), (None, None));
+        assert_eq!(
+            checked_self_destruct_timer(100, None).unwrap(),
+            (None, None)
+        );
         assert_eq!(
             checked_self_destruct_timer(100, Some(0)).unwrap(),
             (None, None)
