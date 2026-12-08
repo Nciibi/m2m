@@ -32,10 +32,10 @@ pub struct ChatMessage {
     pub deleted: bool,
     /// When this message self-destructs (null = never).
     pub expires_at: Option<i64>,
-    /// Reactions on this message, as a map: reaction_emoji â†’ [peer_key_hex, ...].
+    /// Reactions on this message, as a map: reaction_emoji → [peer_key_hex, ...].
     #[serde(default)]
     pub reactions: std::collections::HashMap<String, Vec<String>>,
-    /// Sender of this message (used for group messages â€” Ed25519 hex).
+    /// Sender of this message (used for group messages — Ed25519 hex).
     /// Empty string for 1:1 messages (implicit from conversation).
     #[serde(default)]
     pub sender_peer_key_hex: String,
@@ -50,4 +50,8 @@ pub struct ChatMessage {
     /// from corruption.
     #[serde(default)]
     pub decrypt_failed: bool,
+    /// Delivery state for a sent message. `queued` means it is safely stored
+    /// locally but has not yet been written to a peer connection.
+    #[serde(default)]
+    pub delivery_status: MessageDeliveryStatus,
 }

@@ -1501,10 +1501,10 @@ impl MessageStore {
     ) -> Result<Vec<StoredMessage>, StorageError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, direction, content_encrypted, content_nonce, timestamp, read_at,
-                    edited_at, deleted, expires_at, content_key_wrapped
+                    edited_at, deleted, expires_at, content_key_wrapped, delivered
              FROM messages WHERE conversation_id = ?1
              AND direction = 'sent' AND delivered = 0
-             ORDER BY timestamp ASC",
+             ORDER BY timestamp ASC, rowid ASC",
         )?;
         let rows = stmt.query_map(params![conversation_id], |row| {
             Ok(StoredMessage {
@@ -1518,6 +1518,7 @@ impl MessageStore {
                 deleted: row.get::<_, i64>(7)? != 0,
                 expires_at: row.get(8)?,
                 content_key_wrapped: row.get(9)?,
+                delivered: row.get::<_, i64>(10)? != 0,
             })
         })?;
         let mut messages = Vec::new();
@@ -1545,7 +1546,7 @@ impl MessageStore {
     ) -> Result<Vec<StoredMessage>, StorageError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, direction, content_encrypted, content_nonce, timestamp, read_at,
-                    edited_at, deleted, expires_at, content_key_wrapped
+                    edited_at, deleted, expires_at, content_key_wrapped, delivered
              FROM messages WHERE conversation_id = ?1
              AND direction = 'sent' AND timestamp > ?2
              ORDER BY timestamp ASC",
@@ -1562,6 +1563,7 @@ impl MessageStore {
                 deleted: row.get::<_, i64>(7)? != 0,
                 expires_at: row.get(8)?,
                 content_key_wrapped: row.get(9)?,
+                delivered: row.get::<_, i64>(10)? != 0,
             })
         })?;
         let mut messages = Vec::new();
@@ -2150,7 +2152,7 @@ impl MessageStore {
         let now = chrono::Utc::now().timestamp();
         let mut stmt = self.conn.prepare(
             "SELECT id, direction, content_encrypted, content_nonce, timestamp, read_at,
-                    edited_at, deleted, expires_at, content_key_wrapped
+                    edited_at, deleted, expires_at, content_key_wrapped, delivered
              FROM messages WHERE conversation_id = ?1
              AND (expires_at IS NULL OR expires_at > ?2)
              ORDER BY timestamp DESC LIMIT ?3",
@@ -2167,6 +2169,7 @@ impl MessageStore {
                 deleted: row.get::<_, i64>(7)? != 0,
                 expires_at: row.get(8)?,
                 content_key_wrapped: row.get(9)?,
+                delivered: row.get::<_, i64>(10)? != 0,
             })
         })?;
         let mut messages = Vec::new();
@@ -2189,7 +2192,7 @@ impl MessageStore {
         let now = chrono::Utc::now().timestamp();
         let mut stmt = self.conn.prepare(
             "SELECT id, direction, content_encrypted, content_nonce, timestamp, read_at,
-                    edited_at, deleted, expires_at, content_key_wrapped
+                    edited_at, deleted, expires_at, content_key_wrapped, delivered
              FROM messages WHERE conversation_id = ?1
              AND (expires_at IS NULL OR expires_at > ?2)
              AND timestamp < ?3
@@ -2209,6 +2212,7 @@ impl MessageStore {
                     deleted: row.get::<_, i64>(7)? != 0,
                     expires_at: row.get(8)?,
                     content_key_wrapped: row.get(9)?,
+                    delivered: row.get::<_, i64>(10)? != 0,
                 })
             },
         )?;
@@ -2986,6 +2990,8 @@ pub struct StoredMessage {
     pub deleted: bool,
     /// When this message self-destructs (null = never).
     pub expires_at: Option<i64>,
+    /// Whether this message has been sent to its peer.
+    pub delivered: bool,
 }
 
 /// Summary of a conversation for the frontend.
@@ -3260,6 +3266,11 @@ impl MessageStore {
                     reactions: std::collections::HashMap::new(),
                     sender_peer_key_hex: row.get::<_, String>(2)?,
                     decrypt_failed: false,
+                    delivery_status: if row.get::<_, i64>(6)? != 0 {
+                        super::commands::MessageDeliveryStatus::Sent
+                    } else {
+                        super::commands::MessageDeliveryStatus::Queued
+                    },
                 })
             })?
             .filter_map(|r| r.ok())
@@ -3298,6 +3309,11 @@ impl MessageStore {
                     reactions: std::collections::HashMap::new(),
                     sender_peer_key_hex: row.get::<_, String>(2)?,
                     decrypt_failed: false,
+                    delivery_status: if row.get::<_, i64>(6)? != 0 {
+                        super::commands::MessageDeliveryStatus::Sent
+                    } else {
+                        super::commands::MessageDeliveryStatus::Queued
+                    },
                 };
                 let content_encrypted: Vec<u8> = row.get(3)?;
                 let content_nonce: Vec<u8> = row.get(4)?;
@@ -3779,6 +3795,40 @@ mod tests {
         assert_eq!(messages[0].content_encrypted, vec![0x01u8; 32]);
         assert_eq!(messages[0].content_nonce, vec![0x02u8; 24]);
         assert_eq!(messages[0].timestamp, 1000);
+        assert!(!messages[0].delivered);
+
+        store.mark_delivered("msg-001").unwrap();
+        let messages = store.load_messages(conv_id, 10).unwrap();
+        assert!(messages[0].delivered);
+    }
+
+    #[test]
+    fn test_undelivered_messages_keep_insertion_order_for_equal_timestamps() {
+        let store = mem_messagestore();
+        store.ensure_conversation("conv-001", &[0xAA; 32]).unwrap();
+
+        for id in ["msg-z", "msg-a"] {
+            store
+                .store_message(
+                    id,
+                    "conv-001",
+                    "sent",
+                    &[0x01; 32],
+                    &[0x02; 24],
+                    1000,
+                    false,
+                )
+                .unwrap();
+        }
+
+        let queued = store.load_undelivered_messages("conv-001").unwrap();
+        assert_eq!(
+            queued
+                .iter()
+                .map(|message| message.id.as_str())
+                .collect::<Vec<_>>(),
+            ["msg-z", "msg-a"]
+        );
     }
 
     #[test]
