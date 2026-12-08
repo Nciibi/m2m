@@ -67,6 +67,32 @@ pub const MAX_FRAME_SIZE: u32 = 1024 * 1024;
 /// Maximum text message size: 64 KiB.
 pub const MAX_TEXT_MESSAGE_SIZE: usize = 64 * 1024;
 
+/// Maximum self-destruct duration: 365 days.
+pub const MAX_SELF_DESTRUCT_SECONDS: u64 = 365 * 24 * 60 * 60;
+
+/// Normalize a self-destruct duration and calculate its absolute expiry.
+///
+/// `None` and `Some(0)` both mean that the message does not expire.
+pub fn checked_self_destruct_timer(
+    now: u64,
+    disappear_after: Option<u64>,
+) -> Result<(Option<u64>, Option<i64>), &'static str> {
+    let Some(seconds) = disappear_after.filter(|seconds| *seconds != 0) else {
+        return Ok((None, None));
+    };
+    if seconds > MAX_SELF_DESTRUCT_SECONDS {
+        return Err("self-destruct duration exceeds the 365-day maximum");
+    }
+
+    let expires_at = now
+        .checked_add(seconds)
+        .ok_or("self-destruct expiry timestamp overflow")?;
+    let expires_at = i64::try_from(expires_at)
+        .map_err(|_| "self-destruct expiry timestamp is outside the supported range")?;
+
+    Ok((Some(seconds), Some(expires_at)))
+}
+
 /// Maximum file chunk size: 256 KiB.
 pub const MAX_FILE_CHUNK_SIZE: usize = 256 * 1024;
 
@@ -1194,6 +1220,28 @@ mod protocol_tests {
             chunk_cap >= MAX_FILE_CHUNK_SIZE + 1024,
             "chunk frame cap {chunk_cap} too small for a {MAX_FILE_CHUNK_SIZE}-byte chunk"
         );
+    }
+
+    #[test]
+    fn test_self_destruct_timer_is_bounded_and_checked() {
+        assert_eq!(
+            checked_self_destruct_timer(100, None).unwrap(),
+            (None, None)
+        );
+        assert_eq!(
+            checked_self_destruct_timer(100, Some(0)).unwrap(),
+            (None, None)
+        );
+        assert_eq!(
+            checked_self_destruct_timer(100, Some(MAX_SELF_DESTRUCT_SECONDS)).unwrap(),
+            (
+                Some(MAX_SELF_DESTRUCT_SECONDS),
+                Some(100 + MAX_SELF_DESTRUCT_SECONDS as i64)
+            )
+        );
+        assert!(checked_self_destruct_timer(100, Some(MAX_SELF_DESTRUCT_SECONDS + 1)).is_err());
+        assert!(checked_self_destruct_timer(u64::MAX, Some(1)).is_err());
+        assert!(checked_self_destruct_timer(i64::MAX as u64, Some(1)).is_err());
     }
 
     // ─── build_frame structure ──────────────────────────────────
