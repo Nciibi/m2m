@@ -2471,8 +2471,15 @@ mod session_tests {
                 )
                 .await?;
             // Send a text message over the DR path
-            let msg_id = session
-                .send_text(&mut alice_io, "Hello via X3DH+DR!")
+            let msg_id = "offline-queued-message-id".to_string();
+            session
+                .send_text_with_id_and_timer(
+                    &mut alice_io,
+                    &msg_id,
+                    "Hello via X3DH+DR!",
+                    None,
+                    1_700_000_000,
+                )
                 .await?;
             Ok::<_, SessionError>((session, msg_id))
         });
@@ -2505,7 +2512,16 @@ mod session_tests {
         assert_eq!(msg_frame.packet_type, PacketType::EncryptedMessage);
         let body = bob_session.decrypt_message(&msg_frame).unwrap();
         match body {
-            MessageBody::Text { ref content, .. } => assert_eq!(content, "Hello via X3DH+DR!"),
+            MessageBody::Text {
+                ref id,
+                ref content,
+                timestamp,
+                ..
+            } => {
+                assert_eq!(id, "offline-queued-message-id");
+                assert_eq!(content, "Hello via X3DH+DR!");
+                assert_eq!(timestamp, 1_700_000_000);
+            }
             ref other => panic!("expected Text, got {:?}", other),
         }
 

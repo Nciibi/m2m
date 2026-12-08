@@ -3795,6 +3795,11 @@ mod tests {
         assert_eq!(messages[0].content_encrypted, vec![0x01u8; 32]);
         assert_eq!(messages[0].content_nonce, vec![0x02u8; 24]);
         assert_eq!(messages[0].timestamp, 1000);
+        assert!(!messages[0].delivered);
+
+        store.mark_delivered("msg-001").unwrap();
+        let messages = store.load_messages(conv_id, 10).unwrap();
+        assert!(messages[0].delivered);
     }
 
     #[test]
