@@ -1630,13 +1630,26 @@ async fn handle_incoming_text(
                         // deleted N seconds after receipt. Compute expiry from the
                         // *receiver's* clock — a skewed sender clock must not be
                         // able to pin the message to disk forever.
-                        let expires_at = disappear_after.map(|secs| {
-                            let received = std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .unwrap_or_default()
-                                .as_secs();
-                            (received + secs) as i64
-                        });
+                        let received = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_secs();
+                        let expires_at =
+                            match crate::protocol::checked_self_destruct_timer(
+                                received,
+                                *disappear_after,
+                            ) {
+                                Ok((_, expires_at)) => expires_at,
+                                Err(error) => {
+                                    tracing::warn!(
+                                        peer = %peer_key_hex,
+                                        message_id = %id,
+                                        error,
+                                        "rejecting inbound message with invalid self-destruct timer"
+                                    );
+                                    return;
+                                }
+                            };
 
                         // Persist received message
                         // Ephemeral mode: nothing touches SQLite.

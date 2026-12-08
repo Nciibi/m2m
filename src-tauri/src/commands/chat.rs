@@ -37,6 +37,9 @@ pub async fn send_message(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
+    let (disappear_after, expires_at) =
+        protocol::checked_self_destruct_timer(now, disappear_after)
+            .map_err(AppError::invalid)?;
 
     let history = *state.history_enabled.read().await;
     let (ephemeral_mode, storage_cap) = {
@@ -629,8 +632,6 @@ pub async fn send_message_with_timer(
     };
     let persist = history && !ephemeral_mode;
     let msg_id = uuid::Uuid::new_v4().to_string();
-
-    let expires_at = disappear_after.map(|secs| (now + secs) as i64);
 
     // Try to send via active connection; if offline, queue with delivered=0.
     let (msg_id, delivered) = match state.peer_connection(&peer_key_hex).await {
