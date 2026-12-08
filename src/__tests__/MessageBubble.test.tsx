@@ -20,6 +20,7 @@ function msg(overrides: Partial<ChatMessage> = {}): ChatMessage {
     reactions: {},
     sender_peer_key_hex: "",
     decrypt_failed: false,
+    delivery_status: "sent",
     ...overrides,
   };
 }
@@ -343,9 +344,18 @@ describe("MessageBubble", () => {
     expect(container.querySelector(".msg-status--delivered")).not.toBeInTheDocument();
   });
 
-  it("shows no status when msgStatus is absent", () => {
-    const { container } = render(<MessageBubble message={msg({ direction: "sent" })} />);
+  it("shows no status for received messages when msgStatus is absent", () => {
+    const { container } = render(<MessageBubble message={msg({ direction: "received" })} />);
     expect(container.querySelector(".msg-status")).not.toBeInTheDocument();
+  });
+
+  it("shows queued status until an offline message is flushed", () => {
+    render(
+      <MessageBubble
+        message={msg({ direction: "sent", delivery_status: "queued" })}
+      />,
+    );
+    expect(screen.getByLabelText("Queued, waiting for connection")).toBeInTheDocument();
   });
 
   it("shows no status on a deleted outgoing message", () => {

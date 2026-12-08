@@ -33,7 +33,7 @@
  * safe default for untrusted input.
  */
 
-import type { ChatMessage, TransferProgress } from "./types";
+import type { ChatMessage, MessageDeliveryStatus, TransferProgress } from "./types";
 
 // ─── Primitive guards ───────────────────────────────────────────────────────
 
@@ -119,6 +119,12 @@ export function asChatMessage(v: unknown): ChatMessage | null {
   if (m.deleted !== undefined && !isBool(m.deleted)) return null;
   if (m.decrypt_failed !== undefined && !isBool(m.decrypt_failed)) return null;
   if (!isStringOrNull(m.expires_at) || (m.expires_at !== null && !isU64(m.expires_at))) return null;
+  if (
+    m.delivery_status !== undefined &&
+    m.delivery_status !== "queued" &&
+    m.delivery_status !== "sent" &&
+    m.delivery_status !== "expired"
+  ) return null;
   // A 1:1 message has an EMPTY sender key by design: the peer is implicit from
   // the conversation, and the Rust side documents this explicitly
   // ("Empty string for 1:1 messages (implicit from conversation)" on
@@ -167,6 +173,7 @@ export function asChatMessage(v: unknown): ChatMessage | null {
     // field is a healthy read. Rejects a non-boolean rather than coercing it,
     // so a malformed payload cannot present an unreadable message as readable.
     decrypt_failed: m.decrypt_failed ?? false,
+    delivery_status: (m.delivery_status as MessageDeliveryStatus | undefined) ?? "sent",
   } as ChatMessage;
 }
 
@@ -251,6 +258,24 @@ export function asMessageEvent(v: unknown): MessageEventPayload | null {
   const message = asChatMessage(p.message);
   if (!message) return null;
   return { peer_key_hex: p.peer_key_hex, message };
+}
+
+export interface MessageDeliveryEventPayload {
+  peer_key_hex: string;
+  message_id: string;
+  status: "sent" | "expired";
+}
+
+export function asMessageDeliveryEvent(v: unknown): MessageDeliveryEventPayload | null {
+  if (typeof v !== "object" || v === null) return null;
+  const p = v as Record<string, unknown>;
+  if (!isPeerKeyHex(p.peer_key_hex) || !isOpaqueId(p.message_id)) return null;
+  if (p.status !== "sent" && p.status !== "expired") return null;
+  return {
+    peer_key_hex: p.peer_key_hex,
+    message_id: p.message_id,
+    status: p.status,
+  };
 }
 
 /** Known connection states the backend emits. */

@@ -4,6 +4,7 @@ import { render } from "./setup";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import type { MockEventHandler } from "./tauriMock";
+import type { ChatMessage } from "../types";
 
 const mockInvoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => mockInvoke(...args) }));
@@ -59,6 +60,7 @@ function TestConsumer() {
       <span data-testid="is-connecting">{String(isConnecting)}</span>
       <span data-testid="messages-count">{messages.length}</span>
       <span data-testid="messages-text">{messages.map((m) => m.content).join("|")}</span>
+      <span data-testid="messages-delivery">{messages.map((m) => m.delivery_status).join("|")}</span>
       <span data-testid="conversations-count">{conversations.length}</span>
       <span data-testid="file-requests-count">{fileRequests.length}</span>
       <button onClick={handleGenerateInvite}>Generate Invite</button>
@@ -450,6 +452,7 @@ describe("ChatContext — inbound 1:1 messages", () => {
         expires_at: null,
         reactions: {},
         sender_peer_key_hex: "",
+        delivery_status: "sent",
         ...over,
       },
     };
@@ -499,6 +502,42 @@ describe("ChatContext — inbound 1:1 messages", () => {
     await openConversation();
     act(() => {
       eventHandlers.get("m2m://message")?.({ payload: directMessage() });
+    });
+
+    it("updates a queued message when the backend flushes it", async () => {
+      await mount();
+      await openConversation();
+      const queuedMessage: ChatMessage = {
+        id: "queued-message-1",
+        content: "queued text",
+        direction: "sent",
+        timestamp: 1_700_000_000,
+        read_at: null,
+        edited_at: null,
+        deleted: false,
+        expires_at: null,
+        reactions: {},
+        sender_peer_key_hex: "",
+        decrypt_failed: false,
+        delivery_status: "queued",
+      };
+      act(() => {
+        eventHandlers.get("m2m://message")?.({
+          payload: { peer_key_hex: "b".repeat(64), message: queuedMessage },
+        });
+      });
+      expect(screen.getByTestId("messages-delivery")).toHaveTextContent("queued");
+
+      act(() => {
+        eventHandlers.get("m2m://message-delivery")?.({
+          payload: {
+            peer_key_hex: "b".repeat(64),
+            message_id: "queued-message-1",
+            status: "sent",
+          },
+        });
+      });
+      expect(screen.getByTestId("messages-delivery")).toHaveTextContent("sent");
     });
     expect(screen.getByTestId("messages-count")).toHaveTextContent("1");
     expect(screen.getByTestId("messages-text")).toHaveTextContent(

@@ -66,7 +66,10 @@ export interface ChatMessage {
    * say the message is unreadable rather than render nothing.
    */
   decrypt_failed: boolean;
+  delivery_status: MessageDeliveryStatus;
 }
+
+export type MessageDeliveryStatus = "queued" | "sent" | "expired";
 
 /**
  * The relay configuration as the backend exposes it.

@@ -9,6 +9,7 @@ import {
   asEditEvent,
   asFileRequestEvent,
   asMessageEvent,
+  asMessageDeliveryEvent,
   asReactionEvent,
   asReconnectAttempt,
   asTransferCancelledEvent,
@@ -811,6 +812,20 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       }
     });
 
+    const unlistenMessageDelivery = listen("m2m://message-delivery", (event) => {
+      const delivery = asMessageDeliveryEvent(event.payload);
+      if (!delivery) {
+        console.warn("M2M: dropping malformed m2m://message-delivery payload");
+        return;
+      }
+      if (delivery.peer_key_hex !== activeConversationIdRef.current) return;
+      setMessages((prev) => prev.map((message) =>
+        message.id === delivery.message_id
+          ? { ...message, delivery_status: delivery.status }
+          : message
+      ));
+    });
+
     const unlistenConn = listen("m2m://connection", async (event) => {
       // `state` drives view navigation and whether a Reconnect button is
       // shown, so an unrecognised value must not be acted on.
@@ -1064,6 +1079,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       // unlisten must not prevent the other twelve from running.
       const stop = (p: Promise<() => void>) => { p.then((f) => f()).catch(() => {}); };
       stop(unlistenMsg);
+      stop(unlistenMessageDelivery);
       stop(unlistenConn);
       stop(unlistenFileReq);
       stop(unlistenFileProgress);

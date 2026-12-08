@@ -191,12 +191,33 @@ const canReact = typeof onReact === "function" || typeof onRemoveReaction === "f
       <span className="msg-footer-row">
         <span className="msg-time">{new Date(m.timestamp * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
         {/* Message status for sent messages */}
-        {m.direction === "sent" && !m.deleted && msgStatus && (
-          <span className={`msg-status msg-status--${msgStatus}`}>
-            {msgStatus === "sending" && <ClockIcon size={10} />}
-            {msgStatus === "sent" && "✓"}
+        {m.direction === "sent" && !m.deleted && (
+          <span
+            className={`msg-status msg-status--${m.delivery_status === "queued" || m.delivery_status === "expired" ? m.delivery_status : msgStatus ?? "sent"}`}
+            aria-label={
+              m.delivery_status === "queued"
+                ? "Queued, waiting for connection"
+                : m.delivery_status === "expired"
+                  ? "Expired before delivery"
+                  : msgStatus === "delivered"
+                    ? "Delivered"
+                    : msgStatus === "read"
+                      ? "Read"
+                      : "Sent"
+            }
+            title={
+              m.delivery_status === "queued"
+                ? "Queued, waiting for connection"
+                : m.delivery_status === "expired"
+                  ? "Expired before delivery"
+                  : undefined
+            }
+          >
+            {(m.delivery_status === "queued" || msgStatus === "sending") && <ClockIcon size={10} />}
+            {(m.delivery_status === "sent" && (msgStatus === undefined || msgStatus === "sent")) && "✓"}
             {msgStatus === "delivered" && <CheckDoubleIcon size={12} />}
             {msgStatus === "read" && <CheckDoubleIcon size={12} />}
+            {m.delivery_status === "expired" && "Expired"}
           </span>
         )}
         {/* Edited badge */}

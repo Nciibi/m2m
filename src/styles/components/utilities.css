@@ -570,7 +570,9 @@
 /* ─── Message Status ─── */
 .msg-status { display: inline-flex; align-items: center; gap: 2px; font-size: 0.6rem; margin-left: 4px; vertical-align: middle; }
 .msg-status--sending { color: var(--color-text-muted); }
+.msg-status--queued { color: var(--color-text-muted); }
 .msg-status--sent { color: var(--color-text-muted); }
+.msg-status--expired { color: var(--color-danger); }
 .msg-status--delivered { color: var(--color-accent-bright); }
 .msg-status--read { color: var(--color-accent-bright); }
 .msg-timer { font-size: var(--text-xs); color: var(--color-warning); opacity: 0.8; white-space: nowrap; }

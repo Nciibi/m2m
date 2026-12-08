@@ -9,6 +9,7 @@ import {
   asFileRequestEvent,
   asGroupEvent,
   asMessageEvent,
+  asMessageDeliveryEvent,
   asReactionEvent,
   asReconnectAttempt,
   asSecurityError,
@@ -48,6 +49,7 @@ function message(over: Record<string, unknown> = {}) {
     reactions: {},
     sender_peer_key_hex: KEY,
     decrypt_failed: false,
+    delivery_status: "sent",
     ...over,
   };
 }
@@ -121,6 +123,33 @@ describe("asMessageEvent", () => {
   it("accepts a valid event", () => {
     const e = asMessageEvent({ peer_key_hex: KEY, message: message() });
     expect(e?.peer_key_hex).toBe(KEY);
+  });
+
+  describe("asMessageDeliveryEvent", () => {
+    it("accepts a sent-state update for a valid peer and message", () => {
+      expect(asMessageDeliveryEvent({
+        peer_key_hex: KEY,
+        message_id: "queued-message-1",
+        status: "sent",
+      })).toEqual({
+        peer_key_hex: KEY,
+        message_id: "queued-message-1",
+        status: "sent",
+      });
+    });
+
+    it("rejects malformed or unknown delivery states", () => {
+      expect(asMessageDeliveryEvent({
+        peer_key_hex: KEY,
+        message_id: "queued-message-1",
+        status: "delivered",
+      })).toBeNull();
+      expect(asMessageDeliveryEvent({
+        peer_key_hex: "bad-key",
+        message_id: "queued-message-1",
+        status: "sent",
+      })).toBeNull();
+    });
   });
 
   it("rejects a valid message with a bad peer key", () => {
