@@ -503,46 +503,46 @@ describe("ChatContext — inbound 1:1 messages", () => {
     act(() => {
       eventHandlers.get("m2m://message")?.({ payload: directMessage() });
     });
-
-    it("updates a queued message when the backend flushes it", async () => {
-      await mount();
-      await openConversation();
-      const queuedMessage: ChatMessage = {
-        id: "queued-message-1",
-        content: "queued text",
-        direction: "sent",
-        timestamp: 1_700_000_000,
-        read_at: null,
-        edited_at: null,
-        deleted: false,
-        expires_at: null,
-        reactions: {},
-        sender_peer_key_hex: "",
-        decrypt_failed: false,
-        delivery_status: "queued",
-      };
-      act(() => {
-        eventHandlers.get("m2m://message")?.({
-          payload: { peer_key_hex: "b".repeat(64), message: queuedMessage },
-        });
-      });
-      expect(screen.getByTestId("messages-delivery")).toHaveTextContent("queued");
-
-      act(() => {
-        eventHandlers.get("m2m://message-delivery")?.({
-          payload: {
-            peer_key_hex: "b".repeat(64),
-            message_id: "queued-message-1",
-            status: "sent",
-          },
-        });
-      });
-      expect(screen.getByTestId("messages-delivery")).toHaveTextContent("sent");
-    });
     expect(screen.getByTestId("messages-count")).toHaveTextContent("1");
     expect(screen.getByTestId("messages-text")).toHaveTextContent(
       "the real 1:1 message",
     );
+  });
+
+  it("updates a queued message when the backend flushes it", async () => {
+    await mount();
+    await openConversation();
+    const queuedMessage: ChatMessage = {
+      id: "queued-message-1",
+      content: "queued text",
+      direction: "sent",
+      timestamp: 1_700_000_000,
+      read_at: null,
+      edited_at: null,
+      deleted: false,
+      expires_at: null,
+      reactions: {},
+      sender_peer_key_hex: "",
+      decrypt_failed: false,
+      delivery_status: "queued",
+    };
+    act(() => {
+      eventHandlers.get("m2m://message")?.({
+        payload: { peer_key_hex: "b".repeat(64), message: queuedMessage },
+      });
+    });
+    expect(screen.getByTestId("messages-delivery")).toHaveTextContent("queued");
+
+    act(() => {
+      eventHandlers.get("m2m://message-delivery")?.({
+        payload: {
+          peer_key_hex: "b".repeat(64),
+          message_id: "queued-message-1",
+          status: "sent",
+        },
+      });
+    });
+    expect(screen.getByTestId("messages-delivery")).toHaveTextContent("sent");
   });
 
   it("appends a direct message whose sender key field is absent", async () => {

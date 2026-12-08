@@ -245,6 +245,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       reactions: {},
       sender_peer_key_hex: "",
       decrypt_failed: false,
+      delivery_status: "sent",
     };
     setMessages((prev) => [...prev, optimistic]);
   }, [peerKeyHex]);

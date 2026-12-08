@@ -123,6 +123,7 @@ describe("groupByDate", () => {
     reactions: {},
     sender_peer_key_hex: "p",
     decrypt_failed: false,
+    delivery_status: "sent",
   });
 
   it("groups messages by calendar day", () => {
