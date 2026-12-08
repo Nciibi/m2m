@@ -23,11 +23,11 @@
 //! lets real code be *executed* beats no execution at all, provided the limit is
 //! written down.
 //!
-//! `ChatMessage`, by contrast, **is** the real definition — `sync.sh` extracts it
-//! from `src-tauri/src/commands/mod.rs` into `commands_generated.rs` on every
-//! run. It used to be hand-maintained in this file, which meant a field added to
-//! the real struct could silently desync from the copy that `storage.rs`'s tests
-//! compile against, with nothing to notice.
+//! `ChatMessage` and `MessageDeliveryStatus`, by contrast, **are** the real
+//! definitions — `sync.sh` extracts them from `src-tauri/src/commands/mod.rs`
+//! into `commands_generated.rs` on every run. They used to be hand-maintained
+//! in this file, which meant a field or variant added to the real types could
+//! silently desync from the copies that `storage.rs`'s tests compile against.
 
 pub mod util {
     use crate::error::AppError;
@@ -90,4 +90,4 @@ pub mod util {
 /// drift here shows up as a compile error in `storage.rs`". That was not true:
 /// `storage.rs` compiles against *this* copy, so drift was invisible by
 /// construction, in the one file in this directory that was not machine-copied.
-pub use crate::commands_generated::ChatMessage;
+pub use crate::commands_generated::{ChatMessage, MessageDeliveryStatus};

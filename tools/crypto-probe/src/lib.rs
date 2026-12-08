@@ -13,12 +13,12 @@
 //!
 //! `storage.rs` is included so the storage-cap accounting and eviction tests
 //! actually execute — that is the whole point of the cap, and untested eviction
-//! is a silent data-loss feature. It reaches outside itself for `ChatMessage`,
-//! which `commands.rs` now **generates** from the live
-//! `src-tauri/src/commands/mod.rs`. It used to be a hand-maintained,
-//! field-for-field copy, in a directory where everything else is
-//! machine-copied: adding a field to `ChatMessage` would silently desync it
-//! while `storage.rs`'s tests kept passing against the wrong shape.
+//! is a silent data-loss feature. It reaches outside itself for `ChatMessage`
+//! and `MessageDeliveryStatus`, which `commands.rs` now **generates** from the
+//! live `src-tauri/src/commands/mod.rs`. They used to be hand-maintained copies,
+//! in a directory where everything else is machine-copied: adding a field or
+//! variant to the live definitions could silently desync them while
+//! `storage.rs`'s tests kept passing against the wrong shape.
 //!
 //! Run: `./sync.sh && cargo test --lib`
 pub mod commands;
