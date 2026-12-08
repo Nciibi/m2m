@@ -1614,38 +1614,35 @@ body { padding: 0; margin: 0; }
                              │
                              ▼
                     ┌────────────────────┐
-                    │  Message queued    │
-                    │  locally           │
-                    └────────┬───────────┘
-                             │ send to peer
-                             ▼
-                    ┌────────────────────┐
-                    │  Awaiting ACK      │
-                    │  status: "sending" │
-                    └────────┬───────────┘
-                             │
-                    ┌────────┴────────┐
-                    │                 │
-                    ▼                 ▼
-             ┌────────────┐    ┌────────────┐
-             │ ACK        │    │ Timeout    │
-             │ received   │    │ (10s)      │
-             └──────┬─────┘    └──────┬─────┘
-                    │                 │
-                    ▼                 ▼
-             ┌────────────┐    ┌────────────┐
-             │ Status:    │    │ Store in   │
-             │ "sent"     │    │ offline    │
-             │            │    │ queue      │
-             └────────────┘    └──────┬─────┘
-                                      │ reconnect
-                                      ▼
-                             ┌────────────────────┐
-                             │ Flush queue on     │
-                             │ reconnect          │
-                             │ status: "sent"     │
-                             └────────────────────┘
+                    │ Active connection? │
+                    └──────┬────────┬────┘
+                       yes │        │ no / send fails
+                           ▼        ▼
+             ┌──────────────────┐  ┌────────────────────┐
+             │ Write encrypted  │  │ History enabled    │
+             │ message frame    │  │ and not ephemeral? │
+             └──────┬───────────┘  └──────┬────────┬────┘
+                    │                     yes       no
+                    │                      │         │
+                    ▼                      ▼         ▼
+             ┌────────────┐       ┌────────────────┐ ┌─────────────┐
+             │ Status:    │       │ Store in local │ │ Return an   │
+             │ "sent"*    │       │ encrypted      │ │ error; do   │
+             └────────────┘       │ outbox; queued │ │ not claim   │
+                                  └───────┬────────┘ │ queued      │
+                                          │          └─────────────┘
+                                          ▼
+                               Later authenticated session
+                               (exchange a fresh invite if
+                                the prior session ended)
+                                          │
+                                          ▼
+                               Resend same message ID and
+                               timestamp; mark sent after
+                               frame write succeeds
 ```
+
+`sent` means the encrypted frame write completed; it is not a peer receipt or read acknowledgement. The local outbox exists only when history is enabled and ephemeral mode is off. Expired queued messages are marked expired rather than sent.
 
 ### 19.4 Vault Error Recovery
 

@@ -30,7 +30,7 @@ M2M is built on three axioms:
 
 1. **The network is hostile.** Every byte crossing the wire is untrusted until authenticated. Rate limits, size limits, and per-byte timeouts protect even before the cryptographic handshake.
 2. **No single point of trust.** No server to seize, no CA to compromise, no OAuth provider to revoke access. Trust is rooted entirely in the user's keypair and out-of-band fingerprint verification.
-3. **Stateless by default.** Connections are ephemeral, invite-based sessions. There is no persistent presence server, no always-online requirement, and no message queue. This eliminates an entire class of metadata-leakage and surveillance attacks.
+3. **No server-side message state.** Connections are ephemeral, invite-based sessions; there is no persistent presence server or server-side message queue. When conversation history is enabled and ephemeral mode is off, messages that cannot be sent are kept in a local encrypted outbox and retried after a later authenticated connection. The outbox stays on the user's device, is subject to local retention and storage limits, and does not provide recipient-confirmed delivery.
 
 ### Why not (e.g.) Matrix, Signal, or XMPP?
 
@@ -40,7 +40,7 @@ M2M is built on three axioms:
 | **Signal** | Relies on a central service for registration, directory, and message relay. The server learns phone numbers and social graphs. |
 | **XMPP** | Federation introduces trust relationships between servers and complex multi-party authentication. |
 
-M2M's approach — invite URLs exchanged out-of-band — is simpler and doesn't require any server infrastructure. The tradeoff is that both peers must be online simultaneously and must coordinate key exchange out-of-band.
+M2M's approach — invite URLs exchanged out-of-band — is simpler and doesn't require message-server infrastructure. A live authenticated connection is needed to transmit a message. If the peer is unavailable, the sender's local encrypted outbox can retry after a later authenticated session (only with history enabled and ephemeral mode off); no server stores the message, and the UI's "sent" state means the encrypted frame was written to the connection, not confirmed received by the peer.
 
 ### Why TCP, not UDP?
 

@@ -17,7 +17,7 @@ use crate::protocol::MessageReactionData;
 
 /// Send a text message to a connected peer.
 /// If the peer is offline, the message is queued locally with `delivered=0`
-/// and sent automatically when the peer reconnects.
+/// and sent automatically after a later authenticated connection is established.
 #[tauri::command]
 pub async fn send_message(
     app_handle: tauri::AppHandle,
@@ -908,9 +908,9 @@ pub struct StorageUsage {
     pub cap_bytes: u64,
 }
 
-/// Flush all undelivered messages for a peer after successful reconnection.
+/// Flush all undelivered messages for a peer after a later authenticated connection.
 /// Reads queued messages from storage and re-sends them in order.
-/// Does NOT take a State reference — designed to be called from attempt_reconnect.
+/// Does NOT take a State reference — called after a connection is authenticated.
 pub(crate) async fn flush_offline_queue(
     app_handle: &tauri::AppHandle,
     state: &std::sync::Arc<AppState>,

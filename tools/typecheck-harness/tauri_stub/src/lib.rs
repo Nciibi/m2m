@@ -184,6 +184,17 @@ impl WebviewWindow {
     }
 }
 
+impl raw_window_handle::HasWindowHandle for WebviewWindow {
+    fn window_handle(
+        &self,
+    ) -> std::result::Result<
+        raw_window_handle::WindowHandle<'_>,
+        raw_window_handle::HandleError,
+    > {
+        unimplemented!("harness stub: never executed")
+    }
+}
+
 impl Emitter for WebviewWindow {
     fn emit<S: Serialize + Clone>(&self, event: &str, payload: S) -> Result<()> {
         let _ = (event, payload);
@@ -200,6 +211,17 @@ impl App {
     pub fn handle(&self) -> &AppHandle {
         &self.handle
     }
+
+    pub fn run<F>(self, _callback: F)
+    where
+        F: FnMut(&AppHandle, RunEvent) + 'static,
+    {
+    }
+}
+
+pub enum RunEvent {
+    Exit,
+    ExitRequested { code: Option<i32> },
 }
 
 impl Manager for App {
@@ -451,6 +473,10 @@ pub mod tray {
 // ── async_runtime ─────────────────────────────────────────────────────────────
 
 pub mod async_runtime {
+    pub fn handle() -> tokio::runtime::Handle {
+        tokio::runtime::Handle::current()
+    }
+
     /// `tauri::async_runtime::spawn`
     ///
     /// Verified against tauri 2.11.4 `src/async_runtime.rs`: `spawn` takes a
@@ -592,6 +618,12 @@ impl Builder {
 
     pub fn menu(self, _menu: crate::menu::Menu<()>) -> Self {
         self
+    }
+
+    pub fn build(self, _context: ()) -> Result<crate::App> {
+        Ok(crate::App {
+            handle: crate::AppHandle { _private: () },
+        })
     }
 
     pub fn run(self, _context: ()) -> Result<()> {

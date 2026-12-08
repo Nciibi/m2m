@@ -56,6 +56,7 @@ See `docs/architecture.md` for the full module map. Key modules:
 - ✅ Identity export/import + family contacts
 - ✅ File transfer with streaming, chunk hashing, ACK/cancel/resume
 - ✅ Conversation retention policies (auto-delete/export)
+- ✅ Local encrypted offline outbox (history-enabled, non-ephemeral sessions); retries preserve message IDs/timestamps after a later authenticated connection. “Sent” means socket write completed, not peer-confirmed receipt.
 - ✅ Private mode + Tor SOCKS5 support, with a single audited dial path
 - ✅ STUN + Happy Eyeballs connection strategies
 - ✅ Reactions (0x41), Message Edit (0x42), Message Delete (0x43)
