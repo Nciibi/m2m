@@ -390,8 +390,7 @@ enum MessageBody {
 }
 ```
 
-- `disappear_after`: number of seconds after which the message auto-deletes on both ends.
-- When present, the receiver stores `expires_at = now + disappear_after` in the `messages` table.
-- The frontend filters messages with `expires_at > now` every 1 second and shows a countdown timer (🔥 m:ss).
-- The backend prunes expired messages every 60 seconds via `cleanup_expired_messages`.
-- Default (None): message never self-destructs.
+- `disappear_after`: duration in seconds, bounded to 365 days. Missing or zero means no timer; values above the cap are rejected.
+- Each endpoint calculates its own expiry with checked timestamp arithmetic. The sender starts the timer when sending; the receiver starts it on receipt so sender clock skew cannot extend the receiver's retention.
+- The backend sweep removes expired rows, including on database open; the UI countdown is informational.
+- Default (`None`): message never self-destructs.
