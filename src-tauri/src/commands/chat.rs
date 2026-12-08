@@ -124,13 +124,15 @@ pub async fn send_message(
         ));
     }
 
-    Ok(ChatMessage::new(msg_id, content, "sent".to_string(), now).with_delivery_status(
-        if queued {
-            MessageDeliveryStatus::Queued
-        } else {
-            MessageDeliveryStatus::Sent
-        },
-    ))
+    Ok(
+        ChatMessage::new(msg_id, content, "sent".to_string(), now).with_delivery_status(
+            if queued {
+                MessageDeliveryStatus::Queued
+            } else {
+                MessageDeliveryStatus::Sent
+            },
+        ),
+    )
 }
 
 /// Load message history for a peer.
@@ -927,10 +929,9 @@ pub(crate) async fn flush_offline_queue(
         .await
         .map_err(|e| AppError::storage(format!("message store init: {e}")))?;
 
-    let conn_arc = state
-        .peer_connection(peer_key_hex)
-        .await
-        .ok_or_else(|| AppError::not_connected("peer disconnected before queued messages flushed"))?;
+    let conn_arc = state.peer_connection(peer_key_hex).await.ok_or_else(|| {
+        AppError::not_connected("peer disconnected before queued messages flushed")
+    })?;
     let mut conn = conn_arc.lock().await;
 
     // Load and decrypt undelivered messages while holding the store lock.
@@ -988,7 +989,9 @@ pub(crate) async fn flush_offline_queue(
                     ..
                 } = &mut *conn;
                 let timestamp = u64::try_from(*timestamp).map_err(|e| {
-                    AppError::storage(format!("invalid timestamp for queued message {msg_id}: {e}"))
+                    AppError::storage(format!(
+                        "invalid timestamp for queued message {msg_id}: {e}"
+                    ))
                 })?;
                 let result = session
                     .send_text_with_id_and_timer(
@@ -1014,7 +1017,9 @@ pub(crate) async fn flush_offline_queue(
                 ..
             } = &mut *conn;
             let timestamp = u64::try_from(*timestamp).map_err(|e| {
-                AppError::storage(format!("invalid timestamp for queued message {msg_id}: {e}"))
+                AppError::storage(format!(
+                    "invalid timestamp for queued message {msg_id}: {e}"
+                ))
             })?;
             let result = session
                 .send_text_with_id_and_timer(write_half, msg_id, text, None, timestamp)
