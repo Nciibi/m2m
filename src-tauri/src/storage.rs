@@ -1504,7 +1504,7 @@ impl MessageStore {
                     edited_at, deleted, expires_at, content_key_wrapped, delivered
              FROM messages WHERE conversation_id = ?1
              AND direction = 'sent' AND delivered = 0
-             ORDER BY timestamp ASC",
+             ORDER BY timestamp ASC, rowid ASC",
         )?;
         let rows = stmt.query_map(params![conversation_id], |row| {
             Ok(StoredMessage {
@@ -3800,6 +3800,32 @@ mod tests {
         store.mark_delivered("msg-001").unwrap();
         let messages = store.load_messages(conv_id, 10).unwrap();
         assert!(messages[0].delivered);
+    }
+
+    #[test]
+    fn test_undelivered_messages_keep_insertion_order_for_equal_timestamps() {
+        let store = mem_messagestore();
+        store.ensure_conversation("conv-001", &[0xAA; 32]).unwrap();
+
+        for id in ["msg-z", "msg-a"] {
+            store
+                .store_message(
+                    id,
+                    "conv-001",
+                    "sent",
+                    &[0x01; 32],
+                    &[0x02; 24],
+                    1000,
+                    false,
+                )
+                .unwrap();
+        }
+
+        let queued = store.load_undelivered_messages("conv-001").unwrap();
+        assert_eq!(
+            queued.iter().map(|message| message.id.as_str()).collect::<Vec<_>>(),
+            ["msg-z", "msg-a"]
+        );
     }
 
     #[test]

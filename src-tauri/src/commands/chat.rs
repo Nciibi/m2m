@@ -934,9 +934,8 @@ pub(crate) async fn flush_offline_queue(
     })?;
     let mut conn = conn_arc.lock().await;
 
-    // Load and decrypt undelivered messages while holding the store lock.
-    // Drop all locks before trying to send so RefCell-backed Connection doesn't
-    // complain about borrow conflicts.
+    // Load and decrypt before sending. The store and key guards are released
+    // before socket I/O; the peer connection lock remains held to serialize flushes.
     let decrypted: Vec<(String, String, Option<i64>, i64)> = {
         let sk = state.storage_key.read().await;
         let ms = state.message_store.lock().await;
