@@ -187,10 +187,7 @@ impl WebviewWindow {
 impl raw_window_handle::HasWindowHandle for WebviewWindow {
     fn window_handle(
         &self,
-    ) -> std::result::Result<
-        raw_window_handle::WindowHandle<'_>,
-        raw_window_handle::HandleError,
-    > {
+    ) -> std::result::Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
         unimplemented!("harness stub: never executed")
     }
 }
