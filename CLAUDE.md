@@ -280,8 +280,13 @@ break. See "The Rust side had never been compiled" below.
 | `pnpm test` | **396 passed**, 21 files | run. Was 386 — the 10 added cover the capture-scan failure state, `decrypt_failed`, and the relay config UI. |
 | `pnpm lint` | 0 errors, **8** warnings (budget 8) | run. Was 11 — over a budget of 10, i.e. CI-red. |
 | `pnpm test:coverage` | 65.64 stmts / 76.51 branch / 55.30 funcs / 65.64 lines | run. Gates 60/70/48/60. |
-| `./tools/typecheck-harness/check.sh --run` | **still not run** | needs `bash`; this is a Windows shell. |
+| `./tools/typecheck-harness/check.sh --run` | not run as of the full-run snapshot | incremental result is recorded below. |
 | `cargo test --lib` (`src-tauri`) | **cannot run here** | environment, not code — see below. |
+
+### Incremental verification since the full run above
+
+- **2026-12-08** — `RUSTUP_TOOLCHAIN=1.89.0-x86_64-pc-windows-gnu ./tools/typecheck-harness/check.sh --run` (Git Bash): clean. The first run exposed missing Tauri API stubs (`RunEvent`, runtime handle, builder/run, and Windows window handle); the harness stub was updated, then the run passed.
+- **2026-12-08** — `cargo fmt --all -- --check`: clean.
 
 ### The Rust side had never been compiled
 
