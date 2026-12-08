@@ -482,15 +482,16 @@ export function asTypingEvent(v: unknown): { peer_key_hex: string; typing: boole
 /**
  * Reconnect attempt states.
  *
- * The backend also emits `"handshake_failed"`, which the old untyped handler
- * did not handle — leaving `reconnecting` stuck `true` and the UI showing
- * "Reconnecting (N/5)…" indefinitely. It is now a known state.
+ * The backend also emits `"handshake_failed"` and `"needs_new_invite"`.
+ * Both end the attempt; the latter means TCP is reachable but safe reconnection
+ * requires exchanging a fresh invite.
  */
 export const RECONNECT_STATES = [
   "attempting",
   "success",
   "failed",
   "handshake_failed",
+  "needs_new_invite",
 ] as const;
 export type ReconnectState = (typeof RECONNECT_STATES)[number];
 

@@ -54,6 +54,18 @@ function message(over: Record<string, unknown> = {}) {
   };
 }
 
+describe("asReconnectAttempt", () => {
+  it("accepts the fresh-invite-required terminal state", () => {
+    expect(asReconnectAttempt({
+      peer_key_hex: KEY,
+      attempt: 1,
+      max_attempts: 5,
+      delay_secs: 0,
+      state: "needs_new_invite",
+    })?.state).toBe("needs_new_invite");
+  });
+});
+
 describe("asChatMessage", () => {
   it("accepts a well-formed message", () => {
     expect(asChatMessage(message())).not.toBeNull();

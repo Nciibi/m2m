@@ -1,23 +1,24 @@
 /// M2M — Reconnection Metadata
 ///
-/// Stores metadata needed to reconnect to a peer after a connection drop.
-/// The reconnection is **NOT automatic** — it waits for the user to confirm.
-/// This preserves M2M's anti-tracking property: network changes result in
-/// fresh sessions with new ephemeral keys.
+/// Stores metadata from a peer connection that can be used to check
+/// reachability after a drop. Secure reconnection is currently refused until
+/// the protocol can deliver a fresh prekey bundle.
 ///
 /// ## Design
 ///
-/// When a TCP connection drops, we save the peer metadata (strategy,
-/// address, candidates) so the UI can show a "Reconnect?" prompt.
-/// If the user agrees, we attempt a fresh X3DH handshake with exponential
-/// backoff (1s, 2s, 4s, 8s, 16s, 30s cap). Pending messages saved while
-/// offline are flushed after successful reconnection.
+/// When a TCP connection drops, we save peer metadata and the UI may check the
+/// last-known address with exponential backoff. TCP reachability does not
+/// establish a session: replaying the original invite would reuse its
+/// single-use one-time prekey, while the protocol has no prekey-refresh packet.
+/// The user must exchange a fresh invite to establish a new X3DH session.
+/// Pending offline messages are flushed only after a new authenticated
+/// connection succeeds.
 ///
 /// ## Privacy
 ///
-/// Auto-reconnect would defeat M2M's anti-tracking mission — it would
-/// prove to the network that the same identity is reconnecting. Instead,
-/// we save the *capability* to reconnect and let the user *choose*.
+/// We do not claim that saved metadata is sufficient to reconnect. The
+/// fail-closed behavior avoids an unauthenticated or downgraded replacement
+/// session until prekey refresh is implemented.
 use std::time::Duration;
 
 /// Maximum number of reconnection attempts before giving up.

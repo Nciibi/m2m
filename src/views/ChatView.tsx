@@ -22,7 +22,7 @@ export default function ChatView() {
     connection, messages, setMessages, fileRequests, activeConversationId, typingPeers,
     reconnecting, reconnectAttempt,
     handleSendMessage, handleSendMessageWithTimer, handleSendFile, handleVerify, handleDisconnect,
-    handleReconnect, sendFileAtPath,
+    sendFileAtPath,
     handleExportConversation, handleSetRetention,
     retentionPolicy, setRetentionPolicy, retentionDuration, setRetentionDuration,
     handleSendReaction, handleRemoveReaction, handleMarkConversationRead,
@@ -327,9 +327,9 @@ export default function ChatView() {
         <div className="app-header__actions">
           <Button variant="secondary" size="sm" onClick={backToHub}><ArrowLeftIcon size={16} /> Hub</Button>
           {connection?.state === "disconnected" && connection?.peer_verified ? (
-            <Button variant="secondary" size="sm" onClick={handleReconnect} disabled={reconnecting}>
-              {reconnecting ? `Reconnecting (${reconnectAttempt}/5)…` : "Reconnect"}
-            </Button>
+            <Badge variant="warning" dot compact>
+              {reconnecting ? `Checking connection (${reconnectAttempt}/5)…` : "Fresh invite required"}
+            </Badge>
           ) : (
             <Badge variant={connection?.state === "established" ? "success" : "danger"} dot compact>
               {reconnecting ? `Reconnecting…` : (connection?.state || "unknown")}

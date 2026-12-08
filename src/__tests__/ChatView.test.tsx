@@ -137,6 +137,13 @@ describe("ChatView", () => {
     expect(screen.getByText("established")).toBeInTheDocument();
   });
 
+  it("explains that a fresh invite is required instead of offering unsafe reconnect", () => {
+    state.connection = { state: "disconnected", peer_verified: true };
+    render(<ChatView />);
+    expect(screen.getByText("Fresh invite required")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reconnect/i })).not.toBeInTheDocument();
+  });
+
   it("shows disconnect button when established", () => {
     state.connection = { state: "established", peer_verified: false };
     render(<ChatView />);

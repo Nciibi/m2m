@@ -1037,11 +1037,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setReconnectAttempt(attempt);
         return;
       }
-      // "success", "failed" AND "handshake_failed" all end the attempt.
+      // Every non-attempting state ends the reconnect attempt. In particular,
+      // `needs_new_invite` means the transport worked but secure setup cannot
+      // proceed with the consumed one-time prekey.
       //
-      // The backend emits `handshake_failed` but the old handler only knew
-      // about three states, so a handshake failure left `reconnecting` stuck
-      // `true` and the UI showed "Reconnecting (N/5)…" forever.
       setReconnecting(false);
       setReconnectAttempt(0);
     });

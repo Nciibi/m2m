@@ -291,7 +291,7 @@ pub struct ReconnectAttemptEvent {
     pub attempt: u32,
     pub max_attempts: u32,
     pub delay_secs: u64,
-    pub state: String, // "attempting", "success", "failed"
+    pub state: String, // "attempting", "success", "failed", "needs_new_invite"
 }
 
 /// Per-attempt TCP connect deadline for [`attempt_reconnect`].
@@ -304,12 +304,10 @@ const RECONNECT_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from
 /// Uses exponential backoff (1s, 2s, 4s, ..., 30s cap, max 5 attempts).
 /// The user must explicitly call this — no auto-reconnect.
 ///
-/// On TCP success we perform a REAL authenticated handshake as initiator
-/// (classic Ed25519-signed ephemeral exchange — no prekey bundle needed,
-/// which we deliberately don't have without re-sharing an invite). The
-/// "established" state is only emitted once that handshake succeeds, so
-/// the UI never reports an encrypted session that was never cryptographically
-/// set up (M4).
+/// A successful TCP connection only proves reachability. It does not establish
+/// a session: a fresh X3DH prekey bundle is unavailable without a prekey-refresh
+/// packet, so the command refuses to fall back to the pre-X3DH handshake and
+/// tells the user to exchange a fresh invite.
 #[tauri::command]
 pub async fn attempt_reconnect(
     app_handle: tauri::AppHandle,
