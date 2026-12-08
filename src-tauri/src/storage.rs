@@ -3823,7 +3823,10 @@ mod tests {
 
         let queued = store.load_undelivered_messages("conv-001").unwrap();
         assert_eq!(
-            queued.iter().map(|message| message.id.as_str()).collect::<Vec<_>>(),
+            queued
+                .iter()
+                .map(|message| message.id.as_str())
+                .collect::<Vec<_>>(),
             ["msg-z", "msg-a"]
         );
     }
